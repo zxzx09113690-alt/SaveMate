@@ -1,0 +1,78 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitives
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) { 
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); 
+    }
+
+    // Validation Blueprint for User
+    function isValidUser(data) {
+      return data.keys().hasAll(['userId', 'createdAt']) 
+        && data.keys().size() <= 4
+        && data.userId is string && data.userId.size() <= 128
+        && data.userId == request.auth.uid
+        && data.createdAt is timestamp
+        && (data.get('name', '') is string && data.get('name', '').size() <= 100)
+        && (data.get('email', '') is string && data.get('email', '').size() <= 100);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isSignedIn() 
+        && isValidId(userId)
+        && request.auth.uid == userId 
+        && isValidUser(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isSignedIn() 
+        && request.auth.uid == userId 
+        && isValidUser(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email'])
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    // Validation Blueprint for Transaction
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['userId', 'amount', 'category', 'note', 'type', 'timestamp', 'createdAt'])
+        && data.keys().size() == 7
+        && data.userId is string && data.userId.size() <= 128
+        && data.userId == request.auth.uid
+        && data.amount is number
+        && data.category is string && data.category.size() <= 100
+        && data.note is string && data.note.size() <= 500
+        && data.type is string && (data.type == 'income' || data.type == 'expense')
+        && data.timestamp is number
+        && data.createdAt is timestamp;
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() 
+        && isValidId(transactionId)
+        && exists(/databases/$(database)/documents/users/$(incoming().userId))
+        && isValidTransaction(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isSignedIn() 
+        && existing().userId == request.auth.uid
+        && isValidTransaction(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'category', 'note', 'type', 'timestamp'])
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+  }
+}

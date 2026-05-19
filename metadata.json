@@ -1,0 +1,6 @@
+{
+  "name": "AI Finance Tracker",
+  "description": "An AI-powered personal finance tracker where you log expenses via a chat interface, generating automated financial reports using Firebase and Gemini API.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
